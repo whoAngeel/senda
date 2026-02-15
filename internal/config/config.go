@@ -1,0 +1,115 @@
+package config
+
+import (
+	"fmt"
+	"os"
+	"strconv"
+	"time"
+)
+
+type Config struct {
+	// Server
+	Host string
+	Port string
+
+	// worker pool
+	Workers    int
+	JobTimeout time.Duration
+	MaxRetries int
+
+	// ollama
+	OllamaURL   string
+	OllamaModel string
+	// Redis
+	RedisURL string
+
+	// MinIO
+	MinioEndpoint  string
+	MinioAccessKey string
+	MinioSecretKey string
+	MinioBucket    string
+	MinioUseSSL    bool
+
+	// MongoDB
+	MongoURI      string
+	MongoDatabase string
+
+	MaxUploadSize int64
+
+	Env string
+}
+
+// load cargar la configuracion desde variables de entorno
+func Load() (*Config, error) {
+	cfg :=
+		&Config{
+			Host:           getEnv("SENDA_HOST", "0.0.0.0"),
+			Port:           getEnv("SENDA_PORT", "5050"),
+			Workers:        getEnvAsInt("SENDA_WORKERS", 3),
+			JobTimeout:     getEnvAsDuration("SENDA_JOB_TIMEOUT", "5m"),
+			MaxRetries:     getEnvAsInt("SENDA_MAX_RETRIES", 3),
+			OllamaURL:      getEnv("OLLAMA_URL", "http://localhost:11434"),
+			OllamaModel:    getEnv("OLLAMA_MODEL", "llama3.1:8b"),
+			RedisURL:       getEnv("REDIS_URL", "redis://localhost:6379/0"),
+			MinioEndpoint:  getEnv("MINIO_ENDPOINT", "localhost:9000"),
+			MinioAccessKey: getEnv("MINIO_ACCESS_KEY", "minioadmin"),
+			MinioSecretKey: getEnv("MINIO_SECRET_KEY", "minioadmin"),
+			MinioBucket:    getEnv("MINIO_BUCKET", "senda-documents"),
+			MinioUseSSL:    getEnvAsBool("MINIO_USE_SSL", false),
+			MongoURI:       getEnv("MONGO_URI", "mongodb://localhost:27017"),
+			MongoDatabase:  getEnv("MONGO_DATABASE", "senda"),
+			MaxUploadSize:  getEnvAsInt64("SENDA_MAX_UPLOAD_SIZE", 52428800), // 50 MB
+			Env:            getEnv("ENV", "development"),
+		}
+	if cfg.OllamaURL == "" {
+		return nil, fmt.Errorf("OLLAMA_URL is required")
+	}
+
+	if cfg.MongoURI == "" {
+		return nil, fmt.Errorf("MONGO_URI is required")
+	}
+	return cfg, nil
+
+}
+
+// Helpers para parsear env vars
+func getEnv(key, defaultVal string) string {
+	if val := os.Getenv(key); val != "" {
+		return val
+	}
+	return defaultVal
+}
+
+func getEnvAsInt(key string, defaultVal int) int {
+	valStr := os.Getenv(key)
+	if val, err := strconv.Atoi(valStr); err == nil {
+		return val
+	}
+	return defaultVal
+}
+
+func getEnvAsInt64(key string, defaultVal int64) int64 {
+	valStr := os.Getenv(key)
+	if val, err := strconv.ParseInt(valStr, 10, 64); err == nil {
+		return val
+	}
+	return defaultVal
+}
+
+func getEnvAsBool(key string, defaultVal bool) bool {
+	valStr := os.Getenv(key)
+	if val, err := strconv.ParseBool(valStr); err == nil {
+		return val
+	}
+	return defaultVal
+}
+
+func getEnvAsDuration(key string, defaultVal string) time.Duration {
+	valStr := getEnv(key, defaultVal)
+	if duration, err := time.ParseDuration(valStr); err == nil {
+		return duration
+	}
+	// Si falla el parse, retorna el default parseado
+	duration, _ := time.ParseDuration(defaultVal)
+	return duration
+}

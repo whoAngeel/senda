@@ -15,7 +15,7 @@ const (
 type Document struct {
 	ID           string
 	Hash         string
-	FileName     string
+	Filename     string
 	FileSize     int64
 	MimeType     string
 	MinioKey     string

@@ -7,9 +7,9 @@ import (
 	"github.com/whoAngeel/senda/internal/domain"
 )
 
-// FileStorage abstrae operaciones sobre archivos binario
+// FileStore abstrae operaciones sobre archivos binario
 // Implementaciones MinIO, S3, filesystem local
-type FileStorage interface {
+type FileStore interface {
 	// sube un archivo, si el size es -1, se determina automaticamente
 	Upload(ctx context.Context, key string, reader io.Reader, size int64) error
 

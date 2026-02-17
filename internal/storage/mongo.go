@@ -7,26 +7,25 @@ import (
 	"time"
 
 	"github.com/whoAngeel/senda/internal/domain"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/bson/primitive"
+	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
 type mongoDocument struct {
-	ID           primitive.ObjectID `bson:"_id,omitempty"`
-	Hash         string             `bson:"hash"`
-	Filename     string             `bson:"filename"`
-	FileSize     int64              `bson:"file_size"`
-	MimeType     string             `bson:"mime_type"`
-	MinioKey     string             `bson:"minio_key"`
-	Status       string             `bson:"status"`
-	RetryCount   int                `bson:"retry_count"`
-	ErrorMessage string             `bson:"error_message,omitempty"`
-	LLMResult    *mongoLLMResult    `bson:"llm_result,omitempty"`
-	CreatedAt    time.Time          `bson:"created_at"`
-	UpdatedAt    time.Time          `bson:"updated_at"`
-	ProcessedAt  *time.Time         `bson:"processed_at,omitempty"`
+	ID           bson.ObjectID   `bson:"_id,omitempty"`
+	Hash         string          `bson:"hash"`
+	Filename     string          `bson:"filename"`
+	FileSize     int64           `bson:"file_size"`
+	MimeType     string          `bson:"mime_type"`
+	MinioKey     string          `bson:"minio_key"`
+	Status       string          `bson:"status"`
+	RetryCount   int             `bson:"retry_count"`
+	ErrorMessage string          `bson:"error_message,omitempty"`
+	LLMResult    *mongoLLMResult `bson:"llm_result,omitempty"`
+	CreatedAt    time.Time       `bson:"created_at"`
+	UpdatedAt    time.Time       `bson:"updated_at"`
+	ProcessedAt  *time.Time      `bson:"processed_at,omitempty"`
 }
 
 type mongoLLMResult struct {
@@ -81,7 +80,7 @@ func (s *MongoStore) Create(ctx context.Context, doc *domain.Document) error {
 		return fmt.Errorf("mongo insert: %w", err)
 	}
 	// asignar el id generado por mongodb al documento de dominio
-	if oid, ok := result.InsertedID.(primitive.ObjectID); ok {
+	if oid, ok := result.InsertedID.(bson.ObjectID); ok {
 		doc.ID = oid.Hex()
 	}
 
@@ -90,7 +89,7 @@ func (s *MongoStore) Create(ctx context.Context, doc *domain.Document) error {
 
 // getbyid
 func (s *MongoStore) GetByID(ctx context.Context, id string) (*domain.Document, error) {
-	oid, err := primitive.ObjectIDFromHex(id)
+	oid, err := bson.ObjectIDFromHex(id)
 	if err != nil {
 		return nil, fmt.Errorf("invalid object id %q: %w", id, err)
 	}
@@ -121,7 +120,7 @@ func (s *MongoStore) GetByHash(ctx context.Context, hash string) (*domain.Docume
 
 // updatestatus
 func (s *MongoStore) UpdateStatus(ctx context.Context, id string, status domain.Status, result *domain.LLMResult) error {
-	oid, err := primitive.ObjectIDFromHex(id)
+	oid, err := bson.ObjectIDFromHex(id)
 	if err != nil {
 		return fmt.Errorf("invalid object id %q: %w", id, err)
 	}
@@ -163,7 +162,7 @@ func (s *MongoStore) UpdateStatus(ctx context.Context, id string, status domain.
 
 // incrementRetry
 func (s *MongoStore) IncrementRetry(ctx context.Context, id string) error {
-	oid, err := primitive.ObjectIDFromHex(id)
+	oid, err := bson.ObjectIDFromHex(id)
 	if err != nil {
 		return fmt.Errorf("invalid object id %q: %w", id, err)
 	}
@@ -233,7 +232,7 @@ func fromDomain(doc *domain.Document) *mongoDocument {
 
 	// Si el documento ya tiene ID (update), convertirlo
 	if doc.ID != "" {
-		if oid, err := primitive.ObjectIDFromHex(doc.ID); err == nil {
+		if oid, err := bson.ObjectIDFromHex(doc.ID); err == nil {
 			m.ID = oid
 		}
 	}

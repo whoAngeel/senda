@@ -71,13 +71,16 @@ func NewMongoStore(ctx context.Context, uri, database, collectionName string) (*
 // create inserta un nuevo documento en la base de datos
 func (s *MongoStore) Create(ctx context.Context, doc *domain.Document) error {
 	m := fromDomain(doc)
+	m.CreatedAt = time.Now()
+	m.UpdatedAt = time.Now()
+
 	result, err := s.collection.InsertOne(ctx, m)
 	if err != nil {
 		// detectar error de duplicado (hash unico)
 		if mongo.IsDuplicateKeyError(err) {
 			return domain.ErrDuplicateDocument
 		}
-		return fmt.Errorf("mongo insert: %w", err)
+		return fmt.Errorf("mongo create document: %w", err)
 	}
 	// asignar el id generado por mongodb al documento de dominio
 	if oid, ok := result.InsertedID.(bson.ObjectID); ok {
@@ -95,12 +98,11 @@ func (s *MongoStore) GetByID(ctx context.Context, id string) (*domain.Document, 
 	}
 
 	var m mongoDocument
-	err = s.collection.FindOne(ctx, bson.M{"_id": oid}).Decode(&m)
-	if err != nil {
+	if err := s.collection.FindOne(ctx, bson.M{"_id": oid}).Decode(&m); err != nil {
 		if errors.Is(err, mongo.ErrNoDocuments) {
 			return nil, domain.ErrDocumentNotFound
 		}
-		return nil, fmt.Errorf("mongo find by id: %w", err)
+		return nil, fmt.Errorf("mongo get by id %q: %w", id, err)
 	}
 	return m.toDomain(), nil
 }
@@ -108,12 +110,11 @@ func (s *MongoStore) GetByID(ctx context.Context, id string) (*domain.Document, 
 // getbyhash
 func (s *MongoStore) GetByHash(ctx context.Context, hash string) (*domain.Document, error) {
 	var m mongoDocument
-	err := s.collection.FindOne(ctx, bson.M{"hash": hash}).Decode(&m)
-	if err != nil {
+	if err := s.collection.FindOne(ctx, bson.M{"hash": hash}).Decode(&m); err != nil {
 		if errors.Is(err, mongo.ErrNoDocuments) {
 			return nil, domain.ErrDocumentNotFound
 		}
-		return nil, fmt.Errorf("mongo find by hash: %w", err)
+		return nil, fmt.Errorf("mongo get by hash %q: %w", hash, err)
 	}
 	return m.toDomain(), nil
 }
@@ -125,24 +126,23 @@ func (s *MongoStore) UpdateStatus(ctx context.Context, id string, status domain.
 		return fmt.Errorf("invalid object id %q: %w", id, err)
 	}
 
-	update := bson.M{
-		"$set": bson.M{
-			"status":     string(status),
-			"updated_at": time.Now(),
-		},
+	fields := bson.M{
+		"status":     string(status),
+		"updated_at": time.Now(),
 	}
 
 	// si es completed, agregar resultado y temestamp
 	if status == domain.StatusCompleted && result != nil {
 		now := time.Now()
-		update["$set"].(bson.M)["llm_result"] = mongoLLMResult{
+		fields["processed_at"] = now
+		fields["llm_result"] = mongoLLMResult{
 			Model:      result.Model,
 			PromptHash: result.PromptHash,
 			Output:     result.Output,
 			TokensUsed: result.TokensUsed,
 			DurationMs: result.DurationMs,
 		}
-		update["$set"].(bson.M)["processed_at"] = &now
+
 	}
 
 	// si es failed, agregar error message
@@ -150,7 +150,7 @@ func (s *MongoStore) UpdateStatus(ctx context.Context, id string, status domain.
 		// TODO: extraer error message de result.Output
 	}
 
-	res, err := s.collection.UpdateOne(ctx, bson.M{"_id": oid}, update)
+	res, err := s.collection.UpdateOne(ctx, bson.M{"_id": oid}, bson.M{"$set": fields})
 	if err != nil {
 		return fmt.Errorf("mongo update status: %w", err)
 	}
@@ -167,25 +167,26 @@ func (s *MongoStore) IncrementRetry(ctx context.Context, id string) error {
 		return fmt.Errorf("invalid object id %q: %w", id, err)
 	}
 
-	update := bson.M{
-		"$inc": bson.M{
-			"retry_count": 1,
+	res, err := s.collection.UpdateOne(
+		ctx,
+		bson.M{"_id": oid},
+		bson.M{
+			"$inc": bson.M{"retry_count": 1},
+			"$set": bson.M{"updated_at": time.Now()},
 		},
-		"$set": bson.M{
-			"updated_at": time.Now(),
-		},
+	)
+
+	if err != nil {
+		return fmt.Errorf("mongo increment retry %q: %w", id, err)
 	}
 
-	res, err := s.collection.UpdateOne(ctx, bson.M{"_id": oid}, update)
-	if err != nil {
-		return fmt.Errorf("mongo update retry: %w", err)
-	}
 	if res.MatchedCount == 0 {
 		return domain.ErrDocumentNotFound
 	}
 	return nil
 }
 
+// translate en layers
 func (m *mongoDocument) toDomain() *domain.Document {
 	doc := &domain.Document{
 		ID:           m.ID.Hex(),
@@ -225,12 +226,9 @@ func fromDomain(doc *domain.Document) *mongoDocument {
 		Status:       string(doc.Status),
 		RetryCount:   doc.RetryCount,
 		ErrorMessage: doc.ErrorMessage,
-		CreatedAt:    doc.CreatedAt,
-		UpdatedAt:    doc.UpdatedAt,
 		ProcessedAt:  doc.ProcessedAt,
 	}
 
-	// Si el documento ya tiene ID (update), convertirlo
 	if doc.ID != "" {
 		if oid, err := bson.ObjectIDFromHex(doc.ID); err == nil {
 			m.ID = oid

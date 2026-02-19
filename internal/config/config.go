@@ -20,8 +20,10 @@ type Config struct {
 	MaxRetries int
 
 	// ollama
-	OllamaURL   string
-	OllamaModel string
+	OllamaURL         string
+	OllamaModel       string
+	OllamaTimeout     time.Duration
+	OllamaTemperature float64
 	// Redis
 	RedisURL string
 
@@ -47,23 +49,25 @@ func Load() (*Config, error) {
 
 	cfg :=
 		&Config{
-			Host:           getEnv("SENDA_HOST", "0.0.0.0"),
-			Port:           getEnv("SENDA_PORT", "5050"),
-			Workers:        getEnvAsInt("SENDA_WORKERS", 3),
-			JobTimeout:     getEnvAsDuration("SENDA_JOB_TIMEOUT", "5m"),
-			MaxRetries:     getEnvAsInt("SENDA_MAX_RETRIES", 3),
-			OllamaURL:      getEnv("OLLAMA_URL", "http://localhost:11434"),
-			OllamaModel:    getEnv("OLLAMA_MODEL", "llama3.1:8b"),
-			RedisURL:       getEnv("REDIS_URL", "redis://localhost:6379/0"),
-			MinioEndpoint:  getEnv("MINIO_ENDPOINT", "localhost:9000"),
-			MinioAccessKey: getEnv("MINIO_ACCESS_KEY", "minioadmin"),
-			MinioSecretKey: getEnv("MINIO_SECRET_KEY", "minioadmin"),
-			MinioBucket:    getEnv("MINIO_BUCKET", "senda-bucket"),
-			MinioUseSSL:    getEnvAsBool("MINIO_USE_SSL", false),
-			MongoURI:       getEnv("MONGO_URI", "mongodb://localhost:27017"),
-			MongoDatabase:  getEnv("MONGO_DATABASE", "senda"),
-			MaxUploadSize:  getEnvAsInt64("SENDA_MAX_UPLOAD_SIZE", 52428800), // 50 MB
-			Env:            getEnv("ENV", "development"),
+			Host:              getEnv("SENDA_HOST", "0.0.0.0"),
+			Port:              getEnv("SENDA_PORT", "5050"),
+			Workers:           getEnvAsInt("SENDA_WORKERS", 3),
+			JobTimeout:        getEnvAsDuration("SENDA_JOB_TIMEOUT", "5m"),
+			MaxRetries:        getEnvAsInt("SENDA_MAX_RETRIES", 3),
+			OllamaURL:         getEnv("OLLAMA_URL", "http://localhost:11434"),
+			OllamaModel:       getEnv("OLLAMA_MODEL", "qwen2.5:14b"),
+			OllamaTimeout:     getEnvAsDuration("OLLAMA_TIMEOUT", "5m"),
+			OllamaTemperature: getFloat64("OLLAMA_TEMPERATURE", 0.7),
+			RedisURL:          getEnv("REDIS_URL", "redis://localhost:6379/0"),
+			MinioEndpoint:     getEnv("MINIO_ENDPOINT", "localhost:9000"),
+			MinioAccessKey:    getEnv("MINIO_ACCESS_KEY", "minioadmin"),
+			MinioSecretKey:    getEnv("MINIO_SECRET_KEY", "minioadmin"),
+			MinioBucket:       getEnv("MINIO_BUCKET", "senda-bucket"),
+			MinioUseSSL:       getEnvAsBool("MINIO_USE_SSL", false),
+			MongoURI:          getEnv("MONGO_URI", "mongodb://localhost:27017"),
+			MongoDatabase:     getEnv("MONGO_DATABASE", "senda"),
+			MaxUploadSize:     getEnvAsInt64("SENDA_MAX_UPLOAD_SIZE", 52428800), // 50 MB
+			Env:               getEnv("ENV", "development"),
 		}
 	if cfg.OllamaURL == "" {
 		return nil, fmt.Errorf("OLLAMA_URL is required")
@@ -116,4 +120,15 @@ func getEnvAsDuration(key string, defaultVal string) time.Duration {
 	// Si falla el parse, retorna el default parseado
 	duration, _ := time.ParseDuration(defaultVal)
 	return duration
+}
+func getFloat64(key string, fallback float64) float64 {
+	v := os.Getenv(key)
+	if v == "" {
+		return fallback
+	}
+	f, err := strconv.ParseFloat(v, 64)
+	if err != nil {
+		return fallback
+	}
+	return f
 }

@@ -2,10 +2,13 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/rs/zerolog"
+	"github.com/whoAngeel/senda/internal/domain"
 	"github.com/whoAngeel/senda/internal/storage"
 )
 
@@ -14,9 +17,10 @@ type DocumentService struct {
 	hasher    *Hasher
 	fileStore storage.FileStore
 	logger    *zerolog.Logger
+	docStore  storage.DocumentStore
 }
 
-func NewDocumentService(fileStore storage.FileStore, logger *zerolog.Logger) *DocumentService {
+func NewDocumentService(fileStore storage.FileStore, logger *zerolog.Logger, docStore storage.DocumentStore) *DocumentService {
 	loggerService := logger.With().
 		Str("service", "document").
 		Logger()
@@ -25,7 +29,71 @@ func NewDocumentService(fileStore storage.FileStore, logger *zerolog.Logger) *Do
 		hasher:    NewHasher(),
 		fileStore: fileStore,
 		logger:    &loggerService,
+		docStore:  docStore,
 	}
+}
+
+type UploadResult struct {
+	Document *domain.Document
+	IsNew    bool //true = nuevo, false = duplicado
+}
+
+// processUpload: hash -> dedup check -> upload -> persist
+func (s *DocumentService) ProcessUpload(ctx context.Context, filename string, file io.Reader) (*UploadResult, error) {
+	// hash + upload a Minio en un solo pass de stream
+	hash, size, err := s.HashAndUpload(ctx, filename, file)
+	if err != nil {
+		return nil, fmt.Errorf("process upload %q: %w", filename, err)
+	}
+
+	// deduplicacion check
+	existing, err := s.docStore.GetByHash(ctx, hash)
+	if err != nil && !errors.Is(err, domain.ErrDocumentNotFound) {
+		return nil, fmt.Errorf("dedup check for %q: %w", hash, err)
+	}
+
+	if existing != nil {
+		// el contenido ya fue procesado o esta siendo procesado
+		return &UploadResult{Document: existing, IsNew: false}, nil
+	}
+
+	// documento nuevo - persistir con status pending
+	doc := &domain.Document{
+		Hash:      hash,
+		Filename:  filename,
+		FileSize:  size,
+		MimeType:  "application/pdf",
+		MinioKey:  hash + ".pdf",
+		Status:    domain.StatusPending,
+		CreatedAt: time.Now(),
+		UpdatedAt: time.Now(),
+	}
+
+	if err := s.docStore.Create(ctx, doc); err != nil {
+		// puede ser ErrDupDocument si hubo race conditions
+		if errors.Is(err, domain.ErrDocumentNotFound) {
+			existing, err := s.docStore.GetByHash(ctx, hash)
+			if err != nil {
+				return nil, fmt.Errorf("post-race dedup fetch: %w", err)
+			}
+			return &UploadResult{Document: existing, IsNew: false}, nil
+		}
+		return nil, fmt.Errorf("persist document %q: %w", filename, err)
+	}
+	return &UploadResult{Document: doc, IsNew: true}, nil
+}
+
+// getbyid
+func (s *DocumentService) GetByID(ctx context.Context, id string) (*domain.Document, error) {
+	doc, err := s.docStore.GetByID(ctx, id)
+	if err != nil {
+		if errors.Is(err, domain.ErrDocumentNotFound) {
+			return nil, domain.ErrDocumentNotFound
+		}
+		s.logger.Error().Err(err).Str("id", id).Msg("failed to get document")
+		return nil, fmt.Errorf("get by id %q: %w", id, err)
+	}
+	return doc, nil
 }
 
 // calcula el hash de un archivo mientras lo sube a storage

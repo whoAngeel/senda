@@ -10,6 +10,7 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/whoAngeel/senda/internal/domain"
 	"github.com/whoAngeel/senda/internal/storage"
+	"github.com/whoAngeel/senda/pkg/pdfutil"
 )
 
 // orquesta la logica de negocio de documentos
@@ -164,4 +165,25 @@ func (s *DocumentService) copyAndDelete(ctx context.Context, srcKey, dstKey stri
 	}
 
 	return nil
+}
+
+func (s *DocumentService) ExtractPDFText(ctx context.Context, minioKey string) (string, error) {
+	reader, err := s.fileStore.Download(ctx, minioKey)
+	if err != nil {
+		return "", fmt.Errorf("download pdf %q: %w", minioKey, err)
+	}
+	defer reader.Close()
+
+	// TODO: implementar seeker ()
+	data, err := io.ReadAll(reader)
+	if err != nil {
+		return "", fmt.Errorf("read pdf content: %w", err)
+	}
+
+	// extract text
+	text, err := pdfutil.ExtractTextFromBytes(data)
+	if err != nil {
+		return "", fmt.Errorf("extract text: %w", err)
+	}
+	return text, nil
 }

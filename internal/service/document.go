@@ -20,13 +20,13 @@ type DocumentService struct {
 	docStore  storage.DocumentStore
 }
 
-func NewDocumentService(fileStore storage.FileStore, logger *zerolog.Logger, docStore storage.DocumentStore) *DocumentService {
+func NewDocumentService(hasher *Hasher, fileStore storage.FileStore, logger *zerolog.Logger, docStore storage.DocumentStore) *DocumentService {
 	loggerService := logger.With().
 		Str("service", "document").
 		Logger()
 
 	return &DocumentService{
-		hasher:    NewHasher(),
+		hasher:    hasher,
 		fileStore: fileStore,
 		logger:    &loggerService,
 		docStore:  docStore,

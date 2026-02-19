@@ -34,7 +34,7 @@ func (h *DocumentHandler) Upload(c *gin.Context) {
 	fileHeader, err := c.FormFile("file")
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{
-			"error": "field 'file' is reqlured (multipart/form-data)",
+			"error": "field 'file' is required (multipart/form-data)",
 		})
 		return
 	}

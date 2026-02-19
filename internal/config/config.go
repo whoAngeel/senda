@@ -5,6 +5,8 @@ import (
 	"os"
 	"strconv"
 	"time"
+
+	"github.com/joho/godotenv"
 )
 
 type Config struct {
@@ -41,6 +43,8 @@ type Config struct {
 
 // load cargar la configuracion desde variables de entorno
 func Load() (*Config, error) {
+	_ = godotenv.Load() // carga .env si existe, ignora error si no
+
 	cfg :=
 		&Config{
 			Host:           getEnv("SENDA_HOST", "0.0.0.0"),
@@ -54,7 +58,7 @@ func Load() (*Config, error) {
 			MinioEndpoint:  getEnv("MINIO_ENDPOINT", "localhost:9000"),
 			MinioAccessKey: getEnv("MINIO_ACCESS_KEY", "minioadmin"),
 			MinioSecretKey: getEnv("MINIO_SECRET_KEY", "minioadmin"),
-			MinioBucket:    getEnv("MINIO_BUCKET", "senda-documents"),
+			MinioBucket:    getEnv("MINIO_BUCKET", "senda-bucket"),
 			MinioUseSSL:    getEnvAsBool("MINIO_USE_SSL", false),
 			MongoURI:       getEnv("MONGO_URI", "mongodb://localhost:27017"),
 			MongoDatabase:  getEnv("MONGO_DATABASE", "senda"),

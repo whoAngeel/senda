@@ -32,7 +32,7 @@ func main() {
 	}
 
 	// Crear document service
-	docService := service.NewDocumentService(minioStore, &logger)
+	docService := service.NewDocumentService(minioStore, &logger, nil)
 
 	// Abrir archivo
 	file, err := os.Open(filename)

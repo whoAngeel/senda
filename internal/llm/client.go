@@ -19,7 +19,7 @@ type Client interface {
 type GenerateRequest struct {
 	Model   string        `json:"model"`
 	Prompt  string        `json:"prompt"`
-	Stream  bool          `json:"stram"`
+	Stream  bool          `json:"stream"`
 	Options *ModelOptions `json:"options,omitempty"`
 }
 

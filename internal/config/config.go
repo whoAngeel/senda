@@ -35,8 +35,9 @@ type Config struct {
 	MinioUseSSL    bool
 
 	// MongoDB
-	MongoURI      string
-	MongoDatabase string
+	MongoURI        string
+	MongoDatabase   string
+	MongoCollection string
 
 	MaxUploadSize int64
 
@@ -66,6 +67,7 @@ func Load() (*Config, error) {
 			MinioUseSSL:       getEnvAsBool("MINIO_USE_SSL", false),
 			MongoURI:          getEnv("MONGO_URI", "mongodb://localhost:27017"),
 			MongoDatabase:     getEnv("MONGO_DATABASE", "senda"),
+			MongoCollection:   getEnv("MONGO_COLLECTION", "documents"),
 			MaxUploadSize:     getEnvAsInt64("SENDA_MAX_UPLOAD_SIZE", 52428800), // 50 MB
 			Env:               getEnv("ENV", "development"),
 		}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/whoAngeel/senda/internal/config"
 	"github.com/whoAngeel/senda/internal/handler"
+	"github.com/whoAngeel/senda/internal/llm"
 	"github.com/whoAngeel/senda/internal/platform"
 	"github.com/whoAngeel/senda/internal/server"
 	"github.com/whoAngeel/senda/internal/service"
@@ -48,9 +49,16 @@ func main() {
 	}
 	logger.Info().Str("db", cfg.MongoDatabase).Msg("mongodb connected")
 
+	ollamaClient := llm.NewOllamaClient(llm.OllamaConfig{
+		BaseURL:     cfg.OllamaURL,
+		Model:       cfg.OllamaModel,
+		Temperature: cfg.OllamaTemperature,
+		Timeout:     cfg.OllamaTimeout,
+	})
+
 	// SERVICES
 	hasher := service.NewHasher()
-	docService := service.NewDocumentService(hasher, minioStore, &logger, mongoStore)
+	docService := service.NewDocumentService(hasher, minioStore, &logger, mongoStore, ollamaClient)
 
 	// HANDLERS
 	docHandler := handler.NewDocumentHandler(docService, &logger, cfg.MaxUploadSize)

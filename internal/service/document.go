@@ -9,28 +9,37 @@ import (
 
 	"github.com/rs/zerolog"
 	"github.com/whoAngeel/senda/internal/domain"
+	"github.com/whoAngeel/senda/internal/llm"
 	"github.com/whoAngeel/senda/internal/storage"
 	"github.com/whoAngeel/senda/pkg/pdfutil"
 )
 
 // orquesta la logica de negocio de documentos
 type DocumentService struct {
-	hasher    *Hasher
-	fileStore storage.FileStore
-	logger    *zerolog.Logger
-	docStore  storage.DocumentStore
+	hasher       *Hasher
+	fileStore    storage.FileStore
+	logger       *zerolog.Logger
+	docStore     storage.DocumentStore
+	ollamaClient *llm.OllamaClient
 }
 
-func NewDocumentService(hasher *Hasher, fileStore storage.FileStore, logger *zerolog.Logger, docStore storage.DocumentStore) *DocumentService {
+func NewDocumentService(
+	hasher *Hasher,
+	fileStore storage.FileStore,
+	logger *zerolog.Logger,
+	docStore storage.DocumentStore,
+	ollamaClient *llm.OllamaClient,
+) *DocumentService {
 	loggerService := logger.With().
 		Str("service", "document").
 		Logger()
 
 	return &DocumentService{
-		hasher:    hasher,
-		fileStore: fileStore,
-		logger:    &loggerService,
-		docStore:  docStore,
+		hasher:       hasher,
+		fileStore:    fileStore,
+		logger:       &loggerService,
+		docStore:     docStore,
+		ollamaClient: ollamaClient,
 	}
 }
 

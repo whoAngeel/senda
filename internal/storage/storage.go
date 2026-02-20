@@ -35,7 +35,7 @@ type DocumentStore interface {
 	GetByHash(ctx context.Context, hash string) (*domain.Document, error)
 
 	// actualiza un documento
-	UpdateStatus(ctx context.Context, id string, status domain.Status, result *domain.LLMResult) error
+	UpdateStatus(ctx context.Context, id string, status domain.Status, result *domain.LLMResult, errorMessage string) error
 
 	// Incrementa reintentos
 	IncrementRetry(ctx context.Context, id string) error

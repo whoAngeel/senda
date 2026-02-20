@@ -120,7 +120,7 @@ func (s *MongoStore) GetByHash(ctx context.Context, hash string) (*domain.Docume
 }
 
 // updatestatus
-func (s *MongoStore) UpdateStatus(ctx context.Context, id string, status domain.Status, result *domain.LLMResult) error {
+func (s *MongoStore) UpdateStatus(ctx context.Context, id string, status domain.Status, result *domain.LLMResult, errorMessage string) error {
 	oid, err := bson.ObjectIDFromHex(id)
 	if err != nil {
 		return fmt.Errorf("invalid object id %q: %w", id, err)
@@ -142,12 +142,11 @@ func (s *MongoStore) UpdateStatus(ctx context.Context, id string, status domain.
 			TokensUsed: result.TokensUsed,
 			DurationMs: result.DurationMs,
 		}
-
 	}
 
 	// si es failed, agregar error message
 	if status == domain.StatusFailed {
-		// TODO: extraer error message de result.Output
+		fields["error_message"] = errorMessage
 	}
 
 	res, err := s.collection.UpdateOne(ctx, bson.M{"_id": oid}, bson.M{"$set": fields})

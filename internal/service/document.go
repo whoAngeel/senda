@@ -90,6 +90,10 @@ func (s *DocumentService) ProcessUpload(ctx context.Context, filename string, fi
 		}
 		return nil, fmt.Errorf("persist document %q: %w", filename, err)
 	}
+
+	// disparar procesamiento asincrono
+	go s.processDocumentAsync(doc)
+
 	return &UploadResult{Document: doc, IsNew: true}, nil
 }
 
@@ -195,4 +199,103 @@ func (s *DocumentService) ExtractPDFText(ctx context.Context, minioKey string) (
 		return "", fmt.Errorf("extract text: %w", err)
 	}
 	return text, nil
+}
+
+func (s *DocumentService) processDocumentAsync(doc *domain.Document) {
+	// context propio para el proceramiento
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+
+	logger := s.logger.With().Str("document_id", doc.ID).Str("filename", doc.Filename).Logger()
+	logger.Info().Msg("starting async processing")
+
+	// update status to processing
+	doc.MarkProcessing()
+	if err := s.docStore.UpdateStatus(ctx, doc.ID, domain.StatusProcessing, nil, ""); err != nil {
+		logger.Error().Err(err).Msg("failed to update status to processing")
+		// no return pending to finish analyze
+	}
+
+	// download pdf from minio
+	pdfReader, err := s.fileStore.Download(ctx, doc.MinioKey)
+	if err != nil {
+		s.handleProcessingError(ctx, doc, &logger, fmt.Errorf("download pdf: %w", err))
+		return
+	}
+	defer pdfReader.Close()
+
+	logger.Info().Msg("pdf downloaded from minio")
+
+	// extract text
+	pdfBytes, err := io.ReadAll(pdfReader)
+	if err != nil {
+		s.handleProcessingError(ctx, doc, &logger, fmt.Errorf("read pdf bytes: %w", err))
+		return
+	}
+
+	text, err := pdfutil.ExtractTextFromBytes(pdfBytes)
+	if err != nil {
+		s.handleProcessingError(ctx, doc, &logger, fmt.Errorf("extract text: %w", err))
+		return
+	}
+
+	// validacion: si el texto esta vacio, el pdf puede ser escaneado
+	if len(text) < 50 {
+		s.handleProcessingError(ctx, doc, &logger, fmt.Errorf("pdf is empty or contains no text"))
+		return
+	}
+
+	// contruir prompt
+	prompt, err := llm.BuildAnalysisPrompt(llm.PromptData{
+		Filename: doc.Filename,
+		Text:     text,
+	})
+	if err != nil {
+		s.handleProcessingError(ctx, doc, &logger, fmt.Errorf("build prompt: %w", err))
+		return
+	}
+
+	logger.Info().Msg("sending to ollama, waiting for response")
+
+	start := time.Now()
+	resp, err := s.ollamaClient.Generate(ctx, llm.GenerateRequest{
+		Prompt: prompt,
+	})
+	if err != nil {
+		s.handleProcessingError(ctx, doc, &logger, fmt.Errorf("ollama generate: %w", err))
+		return
+	}
+
+	elapsed := time.Since(start)
+	logger.Info().Dur("elapsed", elapsed).
+		Int("tokens_generated", resp.EvalCount).
+		Int("tokens_prompt", resp.PromptEvalCount).
+		Msg("ollama response received")
+
+	// Guardar resultado
+	result := &domain.LLMResult{
+		Output:     resp.Response,
+		TokensUsed: resp.TotalTokens(),
+		DurationMs: resp.DurationMs(),
+	}
+
+	doc.MarkCompleted(result)
+
+	if err := s.docStore.UpdateStatus(ctx, doc.ID, domain.StatusCompleted, result, ""); err != nil {
+		// el resultado ya esta caldulado pero no se pudo guardar
+		logger.Error().Err(err).Str("result_preview", resp.Response[:min(100, len(resp.Response))]).Msg("failed to update status to completed")
+		return
+	}
+	logger.Info().Dur("total_duration", time.Duration(elapsed.Milliseconds())).Msg("document processed successfully")
+}
+
+// helper que centraliza el manejo de errores
+func (s *DocumentService) handleProcessingError(ctx context.Context, doc *domain.Document, logger *zerolog.Logger, err error) {
+	logger.Error().Err(err).Msg("processing failed")
+
+	doc.MarkFailed(err.Error())
+
+	if dbErr := s.docStore.UpdateStatus(ctx, doc.ID, domain.StatusFailed, nil, err.Error()); dbErr != nil {
+		logger.Error().Err(dbErr).Str("original_error", err.Error()).Str("db_error", dbErr.Error()).Msg("failed to update status to failed")
+	}
 }

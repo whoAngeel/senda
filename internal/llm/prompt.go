@@ -6,7 +6,7 @@ import (
 	"html/template"
 )
 
-type PrompData struct {
+type PromptData struct {
 	Filename string
 	Text     string
 }
@@ -45,7 +45,7 @@ var compileAnalysisTemplate = template.Must(template.New("analysis").Parse(analy
 // qwen2.5:14b tiene 128K tokens de contexto
 // ~4 chars/token en esp -> 128K ~~ 512K chars
 // usamos 80k como limite conservador
-func BuildAnalysisPrompt(data PrompData) (string, error) {
+func BuildAnalysisPrompt(data PromptData) (string, error) {
 	const maxChars = 80_000
 	if len(data.Text) > maxChars {
 		data.Text = data.Text[:maxChars] + "\n\n[...texto truncado por longitud...]"

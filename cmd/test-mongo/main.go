@@ -52,7 +52,7 @@ func main() {
 
 	// Test 3: Actualizar estado a processing
 	fmt.Println("\n--- Test 3: Actualizar a processing ---")
-	if err := mongoStore.UpdateStatus(ctx, doc.ID, domain.StatusProcessing, nil); err != nil {
+	if err := mongoStore.UpdateStatus(ctx, doc.ID, domain.StatusProcessing, nil, ""); err != nil {
 		log.Fatalf("Error actualizando estado: %v", err)
 	}
 	fmt.Println("✅ Estado actualizado a 'processing'")
@@ -66,7 +66,7 @@ func main() {
 		TokensUsed: 150,
 		DurationMs: 2340,
 	}
-	if err := mongoStore.UpdateStatus(ctx, doc.ID, domain.StatusCompleted, llmResult); err != nil {
+	if err := mongoStore.UpdateStatus(ctx, doc.ID, domain.StatusCompleted, llmResult, ""); err != nil {
 		log.Fatalf("Error marcando como completado: %v", err)
 	}
 	fmt.Println("✅ Documento marcado como completado")

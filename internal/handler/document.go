@@ -31,7 +31,7 @@ func (h *DocumentHandler) Upload(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, h.maxBytes)
 
 	// parse multipart
-	fileHeader, err := c.FormFile("file")
+	file, Header, err := c.Request.FormFile("file")
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"error": "field 'file' is required (multipart/form-data)",
@@ -40,45 +40,51 @@ func (h *DocumentHandler) Upload(c *gin.Context) {
 	}
 
 	// valid MIMEtype
-	if fileHeader.Header.Get("Content-Type") != "application/pdf" {
+	if Header.Header.Get("Content-Type") != "application/pdf" {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"error": "only PDF files are allowed",
 		})
 		return
 	}
 
-	// open file
-	file, err := fileHeader.Open()
-	if err != nil {
-		h.logger.Error().Err(err).Str("filename", fileHeader.Filename).Msg("failed to open file")
-		c.JSON(http.StatusInternalServerError, gin.H{
-			"error": "could not read file",
-		})
-		return
-	}
-	defer file.Close()
-
 	// hash + dedup + persist
-	result, err := h.docService.ProcessUpload(c.Request.Context(), fileHeader.Filename, file)
+	result, err := h.docService.ProcessUpload(c.Request.Context(), Header.Filename, file)
 	if err != nil {
-		h.logger.Error().Err(err).Str("filename", fileHeader.Filename).Msg("failed to process upload")
+		h.logger.Error().Err(err).Str("filename", Header.Filename).Msg("failed to process upload")
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": "could not process upload",
 		})
 		return
 	}
 
-	response := toUploadResponse(result)
-
 	if !result.IsNew {
-		response["message"] = "document already processed (cached)"
-		c.JSON(http.StatusOK, response)
+		doc := result.Document
+
+		// ya esta compleado -> 200
+		if doc.Status == domain.StatusCompleted {
+			c.JSON(http.StatusOK, toDetailResponse(doc))
+			return
+		}
+
+		// en otro estado -> 202
+		c.JSON(http.StatusAccepted, gin.H{
+			"id":      doc.ID,
+			"hash":    doc.Hash,
+			"status":  doc.Status,
+			"message": "document already queued or processing",
+		})
 		return
+
 	}
 
-	// new document
-	response["message"] = "document queued for processing"
-	c.JSON(http.StatusAccepted, response) // 202 accepted
+	// documento nuevo -> 202 accepted
+	c.JSON(http.StatusAccepted, gin.H{
+		"id":       result.Document.ID,
+		"hash":     result.Document.Hash,
+		"filename": result.Document.Filename,
+		"status":   result.Document.Status,
+		"message":  "document queued for processing",
+	})
 }
 
 // GetByID /api/v1/documents/:id
@@ -101,8 +107,31 @@ func (h *DocumentHandler) GetByID(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "internal error"})
 		return
 	}
+	resp := gin.H{
+		"id":         doc.ID,
+		"hash":       doc.Hash,
+		"filename":   doc.Filename,
+		"file_size":  doc.FileSize,
+		"status":     doc.Status,
+		"created_at": doc.CreatedAt,
+		"updated_at": doc.UpdatedAt,
+	}
 
-	c.JSON(http.StatusOK, toDetailResponse(doc))
+	if doc.Status == domain.StatusCompleted && doc.LLMResult != nil {
+		resp["llm_result"] = gin.H{
+			"output":      doc.LLMResult.Output,
+			"tokens_used": doc.LLMResult.TokensUsed,
+			"duration_ms": doc.LLMResult.DurationMs,
+		}
+		resp["processed_at"] = doc.ProcessedAt
+	}
+
+	if doc.Status == domain.StatusFailed {
+		resp["error_message"] = doc.ErrorMessage
+		resp["failed_at"] = doc.UpdatedAt
+	}
+
+	c.JSON(http.StatusOK, resp)
 }
 
 // --- Response builders ---

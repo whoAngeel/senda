@@ -11,24 +11,26 @@ import (
 
 	"github.com/whoAngeel/senda/internal/config"
 	"github.com/whoAngeel/senda/internal/handler"
+	"github.com/whoAngeel/senda/internal/llm"
 	"github.com/whoAngeel/senda/internal/platform"
 	"github.com/whoAngeel/senda/internal/queue"
 	"github.com/whoAngeel/senda/internal/server"
 	"github.com/whoAngeel/senda/internal/service"
 	"github.com/whoAngeel/senda/internal/storage"
+	"github.com/whoAngeel/senda/internal/worker"
 )
 
 func main() {
-
-	// cancelacion por senal
+	// ctx se cancela al recibir SIGINT o SIGTERM.
+	// Todos los componentes reciben este ctx como raíz → shutdown coordinado.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
 	cfg, _ := config.Load()
 	logger := platform.InitLogger(cfg.Env)
 
-	// --infraestructura --
-	// MINIO
+	// --- Infraestructura ---
+
 	minioStore, err := storage.NewMinioStore(
 		cfg.MinioEndpoint,
 		cfg.MinioAccessKey,
@@ -39,10 +41,8 @@ func main() {
 	if err != nil {
 		logger.Fatal().Err(err).Msg("failed to initialize minio store")
 	}
-
 	logger.Info().Str("endpoint", cfg.MinioEndpoint).Str("bucket", cfg.MinioBucket).Msg("minio store initialized")
 
-	// MONGO
 	mongoStore, err := storage.NewMongoStore(ctx, cfg.MongoURI, cfg.MongoDatabase, "documents")
 	if err != nil {
 		logger.Fatal().Err(err).Msg("failed to connect to mongodb")
@@ -56,18 +56,43 @@ func main() {
 	defer redisQueue.Close()
 	logger.Info().Msg("redis queue initialized")
 
-	// SERVICES
+	// --- Worker Pool ---
+	// El cliente Ollama vive aquí: solo el pool lo necesita.
+	// DocumentService no lo usa más (solo encola, no procesa).
+	ollamaClient := llm.NewOllamaClient(llm.OllamaConfig{
+		BaseURL:     cfg.OllamaURL,
+		Model:       cfg.OllamaModel,
+		Temperature: cfg.OllamaTemperature,
+		Timeout:     cfg.OllamaTimeout,
+	})
+
+	pool := worker.NewPool(
+		worker.PoolConfig{
+			Workers:    cfg.Workers,
+			JobTimeout: cfg.JobTimeout,
+			MaxRetries: cfg.MaxRetries,
+		},
+		redisQueue,
+		minioStore,
+		mongoStore,
+		ollamaClient,
+	)
+
+	// Los workers empiezan ANTES que el HTTP server.
+	// Garantía: cuando el primer request llegue, ya hay workers escuchando Redis.
+	pool.Start(ctx)
+
+	// --- Servicios y Handlers ---
+
 	hasher := service.NewHasher()
 	docService := service.NewDocumentService(hasher, minioStore, &logger, mongoStore, redisQueue)
-
-	// HANDLERS
 	docHandler := handler.NewDocumentHandler(docService, &logger, cfg.MaxUploadSize)
 
-	// HTTP SERVER
+	// --- HTTP Server ---
+
 	router := server.NewRouter(docHandler, logger)
 	srv := server.New(cfg.Host, cfg.Port, router, &logger)
 
-	// server en goroutine
 	serverErr := make(chan error, 1)
 	go func() {
 		if err := srv.Start(); !errors.Is(err, http.ErrServerClosed) {
@@ -75,6 +100,9 @@ func main() {
 		}
 	}()
 
+	logger.Info().Str("addr", cfg.Host+":"+cfg.Port).Msg("server started")
+
+	// Esperar señal de shutdown o error del servidor
 	select {
 	case err := <-serverErr:
 		logger.Fatal().Err(err).Msg("server error")
@@ -82,14 +110,22 @@ func main() {
 		logger.Info().Msg("shutdown signal received")
 	}
 
-	// Graceful shutdown
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	// --- Graceful Shutdown ---
+	// Orden importante:
+	// 1. Dejar de aceptar requests HTTP nuevos
+	// 2. Esperar que los workers terminen su job actual
+	// 3. Cerrar conexiones
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
 	if err := srv.Shutdown(shutdownCtx); err != nil {
-		logger.Error().Err(err).Msg("failed to shutdown server")
+		logger.Error().Err(err).Msg("failed to shutdown http server")
 	}
 
-	logger.Info().Msg("Bye!")
+	// pool.Shutdown() bloquea hasta que todos los workers terminan
+	// el job que están procesando actualmente. Ningún job queda a medias.
+	pool.Shutdown()
 
+	logger.Info().Msg("bye!")
 }

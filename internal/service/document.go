@@ -10,6 +10,7 @@ import (
 	"github.com/rs/zerolog"
 	"github.com/whoAngeel/senda/internal/domain"
 	"github.com/whoAngeel/senda/internal/llm"
+	"github.com/whoAngeel/senda/internal/queue"
 	"github.com/whoAngeel/senda/internal/storage"
 	"github.com/whoAngeel/senda/pkg/pdfutil"
 )
@@ -21,6 +22,7 @@ type DocumentService struct {
 	logger       *zerolog.Logger
 	docStore     storage.DocumentStore
 	ollamaClient *llm.OllamaClient
+	queue        queue.JobQueue
 }
 
 func NewDocumentService(
@@ -28,24 +30,27 @@ func NewDocumentService(
 	fileStore storage.FileStore,
 	logger *zerolog.Logger,
 	docStore storage.DocumentStore,
-	ollamaClient *llm.OllamaClient,
+	queue queue.JobQueue,
 ) *DocumentService {
 	loggerService := logger.With().
 		Str("service", "document").
 		Logger()
 
 	return &DocumentService{
-		hasher:       hasher,
-		fileStore:    fileStore,
-		logger:       &loggerService,
-		docStore:     docStore,
-		ollamaClient: ollamaClient,
+		hasher:    hasher,
+		fileStore: fileStore,
+		logger:    &loggerService,
+		docStore:  docStore,
+		queue:     queue,
 	}
 }
 
 type UploadResult struct {
-	Document *domain.Document
-	IsNew    bool //true = nuevo, false = duplicado
+	DocumentId string
+	Hash       string
+	Status     domain.Status
+	LLMResult  *domain.LLMResult
+	Cached     bool
 }
 
 // processUpload: hash -> dedup check -> upload -> persist
@@ -64,7 +69,13 @@ func (s *DocumentService) ProcessUpload(ctx context.Context, filename string, fi
 
 	if existing != nil {
 		// el contenido ya fue procesado o esta siendo procesado
-		return &UploadResult{Document: existing, IsNew: false}, nil
+		return &UploadResult{
+			DocumentId: existing.ID,
+			Hash:       existing.Hash,
+			Status:     existing.Status,
+			LLMResult:  existing.LLMResult,
+			Cached:     true,
+		}, nil
 	}
 
 	// documento nuevo - persistir con status pending
@@ -80,21 +91,30 @@ func (s *DocumentService) ProcessUpload(ctx context.Context, filename string, fi
 	}
 
 	if err := s.docStore.Create(ctx, doc); err != nil {
-		// puede ser ErrDupDocument si hubo race conditions
-		if errors.Is(err, domain.ErrDocumentNotFound) {
-			existing, err := s.docStore.GetByHash(ctx, hash)
-			if err != nil {
-				return nil, fmt.Errorf("post-race dedup fetch: %w", err)
-			}
-			return &UploadResult{Document: existing, IsNew: false}, nil
-		}
-		return nil, fmt.Errorf("persist document %q: %w", filename, err)
+		return nil, fmt.Errorf("create document: %w", err)
 	}
 
-	// disparar procesamiento asincrono
-	go s.processDocumentAsync(doc)
+	// Encolar en redis en lugar de goroutine directa
+	job := domain.Job{
+		DocumentID: doc.ID,
+		Hash:       doc.Hash,
+		MinioKey:   doc.MinioKey,
+		FileName:   doc.Filename,
+		EnqueuedAt: time.Now(),
+	}
 
-	return &UploadResult{Document: doc, IsNew: true}, nil
+	if err := s.queue.Enqueue(ctx, job); err != nil {
+		// si falla el enqueue, el documento queda "pending"
+		// el health endpoint puede detectar documentos huerfanos
+		return nil, fmt.Errorf("enqueue job for document %s: %w", doc.ID, err)
+	}
+
+	return &UploadResult{
+		DocumentId: doc.ID,
+		Hash:       doc.Hash,
+		Status:     doc.Status,
+		Cached:     false,
+	}, nil
 }
 
 // getbyid

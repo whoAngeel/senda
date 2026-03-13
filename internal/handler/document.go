@@ -57,32 +57,42 @@ func (h *DocumentHandler) Upload(c *gin.Context) {
 		return
 	}
 
-	if !result.IsNew {
-		doc := result.Document
-
+	if result.Cached {
 		// ya esta compleado -> 200
-		if doc.Status == domain.StatusCompleted {
-			c.JSON(http.StatusOK, toDetailResponse(doc))
+		if result.Status == domain.StatusCompleted {
+			resp := gin.H{
+				"id":     result.DocumentId,
+				"hash":   result.Hash,
+				"status": result.Status,
+			}
+			if result.LLMResult != nil {
+				resp["llm_result"] = gin.H{
+					"model":       result.LLMResult.Model,
+					"output":      result.LLMResult.Output,
+					"tokens_used": result.LLMResult.TokensUsed,
+					"duration_ms": result.LLMResult.DurationMs,
+				}
+			}
+			c.JSON(http.StatusOK, resp)
 			return
 		}
 
 		// en otro estado -> 202
 		c.JSON(http.StatusAccepted, gin.H{
-			"id":      doc.ID,
-			"hash":    doc.Hash,
-			"status":  doc.Status,
+			"id":      result.DocumentId,
+			"hash":    result.Hash,
+			"status":  result.Status,
 			"message": "document already queued or processing",
 		})
 		return
-
 	}
 
 	// documento nuevo -> 202 accepted
 	c.JSON(http.StatusAccepted, gin.H{
-		"id":       result.Document.ID,
-		"hash":     result.Document.Hash,
-		"filename": result.Document.Filename,
-		"status":   result.Document.Status,
+		"id":       result.DocumentId,
+		"hash":     result.Hash,
+		"filename": Header.Filename,
+		"status":   result.Status,
 		"message":  "document queued for processing",
 	})
 }
@@ -140,9 +150,9 @@ func (h *DocumentHandler) GetByID(c *gin.Context) {
 
 func toUploadResponse(result *service.UploadResult) gin.H {
 	return gin.H{
-		"id":     result.Document.ID,
-		"hash":   result.Document.Hash,
-		"status": string(result.Document.Status),
+		"id":     result.DocumentId,
+		"hash":   result.Hash,
+		"status": string(result.Status),
 	}
 }
 func toDetailResponse(doc *domain.Document) gin.H {

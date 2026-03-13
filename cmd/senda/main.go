@@ -11,8 +11,8 @@ import (
 
 	"github.com/whoAngeel/senda/internal/config"
 	"github.com/whoAngeel/senda/internal/handler"
-	"github.com/whoAngeel/senda/internal/llm"
 	"github.com/whoAngeel/senda/internal/platform"
+	"github.com/whoAngeel/senda/internal/queue"
 	"github.com/whoAngeel/senda/internal/server"
 	"github.com/whoAngeel/senda/internal/service"
 	"github.com/whoAngeel/senda/internal/storage"
@@ -49,16 +49,16 @@ func main() {
 	}
 	logger.Info().Str("db", cfg.MongoDatabase).Msg("mongodb connected")
 
-	ollamaClient := llm.NewOllamaClient(llm.OllamaConfig{
-		BaseURL:     cfg.OllamaURL,
-		Model:       cfg.OllamaModel,
-		Temperature: cfg.OllamaTemperature,
-		Timeout:     cfg.OllamaTimeout,
-	})
+	redisQueue, err := queue.NewRedisQueue(cfg.RedisURL)
+	if err != nil {
+		logger.Fatal().Err(err).Msg("failed to connect to redis")
+	}
+	defer redisQueue.Close()
+	logger.Info().Msg("redis queue initialized")
 
 	// SERVICES
 	hasher := service.NewHasher()
-	docService := service.NewDocumentService(hasher, minioStore, &logger, mongoStore, ollamaClient)
+	docService := service.NewDocumentService(hasher, minioStore, &logger, mongoStore, redisQueue)
 
 	// HANDLERS
 	docHandler := handler.NewDocumentHandler(docService, &logger, cfg.MaxUploadSize)

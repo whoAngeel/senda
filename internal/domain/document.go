@@ -44,6 +44,9 @@ func (d *Document) CanRetry(maxRetries int) bool {
 // actualiza el documento a processing
 func (d *Document) MarkProcessing() {
 	d.Status = StatusProcessing
+	d.ErrorMessage = ""
+	d.LLMResult = nil
+	d.ProcessedAt = nil
 	d.UpdatedAt = time.Now()
 }
 

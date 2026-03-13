@@ -17,7 +17,7 @@ import (
 
 	"github.com/rs/zerolog"
 	"github.com/whoAngeel/senda/internal/config"
-	"github.com/whoAngeel/senda/internal/llm"
+	"github.com/whoAngeel/senda/internal/queue"
 	"github.com/whoAngeel/senda/internal/service"
 	"github.com/whoAngeel/senda/internal/storage"
 )
@@ -48,17 +48,16 @@ func main() {
 	}
 	// defer mongoStore.
 
-	// Inicializar LLM client
-	ollamaClient := llm.NewOllamaClient(llm.OllamaConfig{
-		BaseURL:     cfg.OllamaURL,
-		Model:       cfg.OllamaModel,
-		Temperature: cfg.OllamaTemperature,
-		Timeout:     cfg.OllamaTimeout,
-	})
+	// Inicializar Queue
+	redisQueue, err := queue.NewRedisQueue(cfg.RedisURL)
+	if err != nil {
+		log.Fatalf("redis init: %v", err)
+	}
+	defer redisQueue.Close()
 
 	// Inicializar service
 	hasher := service.NewHasher()
-	docService := service.NewDocumentService(hasher, minioStore, &logger, mongoStore, ollamaClient)
+	docService := service.NewDocumentService(hasher, minioStore, &logger, mongoStore, redisQueue)
 
 	// --- Test ---
 	file, err := os.Open(pdfPath)
@@ -81,25 +80,25 @@ func main() {
 	}
 
 	fmt.Printf("\n✅ Upload completado en %s\n", time.Since(start).Round(time.Millisecond))
-	fmt.Printf("   ID:     %s\n", result.Document.ID)
-	fmt.Printf("   Hash:   %s...\n", result.Document.Hash[:16])
-	fmt.Printf("   Status: %s\n", result.Document.Status)
-	fmt.Printf("   IsNew:  %v\n", result.IsNew)
+	fmt.Printf("   ID:     %s\n", result.DocumentId)
+	fmt.Printf("   Hash:   %s...\n", result.Hash[:16])
+	fmt.Printf("   Status: %s\n", result.Status)
+	fmt.Printf("   Cached: %v\n", result.Cached)
 
-	if !result.IsNew {
+	if result.Cached {
 		fmt.Println("\n⚡ Documento duplicado — resultado cacheado retornado")
-		if result.Document.LLMResult != nil {
+		if result.LLMResult != nil {
 			fmt.Printf("   Preview: %s...\n",
-				result.Document.LLMResult.Output[:min(200, len(result.Document.LLMResult.Output))],
+				result.LLMResult.Output[:min(200, len(result.LLMResult.Output))],
 			)
 		}
 		return
 	}
 
 	// Polling hasta que el procesamiento termine
-	fmt.Println("\n🔄 Esperando procesamiento LLM (puede tardar 1-3 min con qwen2.5:14b)...")
+	fmt.Println("\n🔄 Esperando procesamiento (requiere un worker activo)...")
 
-	docID := result.Document.ID
+	docID := result.DocumentId
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 

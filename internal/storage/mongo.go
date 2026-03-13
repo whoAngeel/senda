@@ -131,6 +131,13 @@ func (s *MongoStore) UpdateStatus(ctx context.Context, id string, status domain.
 		"updated_at": time.Now(),
 	}
 
+	// si es processing, limpiar errores previos y resultados antiguos
+	if status == domain.StatusProcessing {
+		fields["error_message"] = ""
+		fields["llm_result"] = nil
+		fields["processed_at"] = nil
+	}
+
 	// si es completed, agregar resultado y temestamp
 	if status == domain.StatusCompleted && result != nil {
 		now := time.Now()

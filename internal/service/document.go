@@ -61,7 +61,36 @@ func (s *DocumentService) ProcessUpload(ctx context.Context, filename string, fi
 		return nil, fmt.Errorf("process upload %q: %w", filename, err)
 	}
 
-	// deduplicación: ¿ya existe este contenido exacto?
+	// distributed lock
+	// dos request con el mismo pdf pueden llegar a tiempo
+	acquired, err := s.queue.AcquireLock(ctx, hash)
+	if err != nil {
+		return nil, fmt.Errorf("acquire lock %q: %w", hash, err)
+	}
+
+	if !acquired {
+		// otro request esta procesando este mismo hash
+		s.logger.Debug().Str("hash", hash).Msg("lock not acquired, waiting for concurren upload")
+		time.Sleep(500 * time.Millisecond)
+
+		doc, err := s.docStore.GetByHash(ctx, hash)
+		if err != nil {
+			return nil, fmt.Errorf("get after lock wait: %q: %w", hash, err)
+		}
+		return &UploadResult{
+			DocumentId: doc.ID,
+			Hash:       doc.Hash,
+			Status:     doc.Status,
+			LLMResult:  doc.LLMResult,
+			Cached:     true,
+		}, nil
+	}
+
+	// liberar cuando se termine de crear el documento
+	defer s.queue.ReleaseLock(ctx, hash)
+	// distribuited lock END
+
+	// deduplicación
 	existing, err := s.docStore.GetByHash(ctx, hash)
 	if err != nil && !errors.Is(err, domain.ErrDocumentNotFound) {
 		return nil, fmt.Errorf("dedup check for %q: %w", hash, err)

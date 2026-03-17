@@ -8,19 +8,22 @@ import (
 	"github.com/coder/websocket"
 	"github.com/gin-gonic/gin"
 	"github.com/rs/zerolog"
+	"github.com/whoAngeel/senda/internal/storage"
 	"github.com/whoAngeel/senda/internal/ws"
 )
 
 type WebSocketHandler struct {
-	hub    *ws.Hub
-	logger *zerolog.Logger
+	hub      *ws.Hub
+	logger   *zerolog.Logger
+	docStore storage.DocumentStore
 }
 
-func NewWebSocketHandler(hub *ws.Hub, logger *zerolog.Logger) *WebSocketHandler {
+func NewWebSocketHandler(hub *ws.Hub, logger *zerolog.Logger, docStore storage.DocumentStore) *WebSocketHandler {
 	l := logger.With().Str("service", "websocket").Logger()
 	return &WebSocketHandler{
-		hub:    hub,
-		logger: &l,
+		hub:      hub,
+		logger:   &l,
+		docStore: docStore,
 	}
 }
 
@@ -64,7 +67,7 @@ func (h *WebSocketHandler) ServeWS(c *gin.Context) {
 	h.logger.Debug().Str("ip", c.ClientIP()).Msg("websocket connected")
 
 	// ws.Serve bloquea hasta que la conexion cierra
-	ws.Serve(c.Request.Context(), h.hub, conn)
+	ws.Serve(c.Request.Context(), h.hub, conn, h.docStore)
 
 	h.logger.Debug().Str("ip", c.ClientIP()).Msg("websocket disconnected")
 }

@@ -6,16 +6,18 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/whoAngeel/senda/internal/storage"
 )
 
 const outboxSize = 32
 
 // client representa una conexion websocket individual
 type Client struct {
-	conn   *websocket.Conn
-	hub    *Hub
-	outbox chan []byte         // mensajes pendientes de enviar al cliente
-	docIDs map[string]struct{} // documentos a los que esta suscrito
+	conn     *websocket.Conn
+	hub      *Hub
+	outbox   chan []byte         // mensajes pendientes de enviar al cliente
+	docIDs   map[string]struct{} // documentos a los que esta suscrito
+	docStore storage.DocumentStore
 }
 
 // implementa ws.subscriber
@@ -29,12 +31,13 @@ func (c *Client) Send(data []byte) {
 }
 
 // bloquea hasta que un cliente se desconecta o ctx es cancelado
-func Serve(ctx context.Context, hub *Hub, conn *websocket.Conn) {
+func Serve(ctx context.Context, hub *Hub, conn *websocket.Conn, docStore storage.DocumentStore) {
 	c := &Client{
-		hub:    hub,
-		conn:   conn,
-		outbox: make(chan []byte, outboxSize),
-		docIDs: make(map[string]struct{}),
+		hub:      hub,
+		conn:     conn,
+		outbox:   make(chan []byte, outboxSize),
+		docIDs:   make(map[string]struct{}),
+		docStore: docStore,
 	}
 
 	runCtx, cancel := context.WithCancel(ctx)
@@ -67,6 +70,30 @@ func (c *Client) readPump(ctx context.Context, cancel context.CancelFunc) {
 			if msg.DocumentID != "" {
 				c.docIDs[msg.DocumentID] = struct{}{}
 				c.hub.Subscribe(msg.DocumentID, c)
+				
+				// -- Fallback de estado inicial --
+				// Enviamos el estado del documento al momento de suscribirse para
+				// evitar que el cliente se pierda eventos si ya se completó.
+				if c.docStore != nil {
+					// Lanzamos una goroutine porque readPump lee los mensajes 
+					go func(docID string) {
+						docCtx, docCancel := context.WithTimeout(context.Background(), 5*time.Second)
+						defer docCancel()
+						doc, err := c.docStore.GetByID(docCtx, docID)
+						if err == nil && doc != nil {
+							var evt ServerEvent
+							if doc.Status == "completed" && doc.LLMResult != nil {
+								evt = NewCompletedEvent(docID, doc.LLMResult.Output, doc.LLMResult.DurationMs)
+							} else if doc.Status == "failed" {
+								evt = NewErrorEvent(docID, doc.ErrorMessage, doc.RetryCount, 3) 
+							} else {
+								evt = NewStatusEvent(docID, string(doc.Status), "Recopilando estado inicial...")
+							}
+							evtData, _ := json.Marshal(evt)
+							c.Send(evtData)
+						}
+					}(msg.DocumentID)
+				}
 			}
 		case "unsubscribe":
 			if msg.DocumentID != "" {

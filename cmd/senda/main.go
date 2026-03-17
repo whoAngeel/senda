@@ -95,7 +95,7 @@ func main() {
 	docHandler := handler.NewDocumentHandler(docService, &logger, cfg.MaxUploadSize)
 
 	// --- HTTP Server ---
-	wsHandler := handler.NewWebSocketHandler(hub, &logger)
+	wsHandler := handler.NewWebSocketHandler(hub, &logger, mongoStore)
 	router := server.NewRouter(docHandler, wsHandler, logger)
 	srv := server.New(cfg.Host, cfg.Port, router, &logger)
 

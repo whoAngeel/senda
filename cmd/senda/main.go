@@ -18,6 +18,7 @@ import (
 	"github.com/whoAngeel/senda/internal/service"
 	"github.com/whoAngeel/senda/internal/storage"
 	"github.com/whoAngeel/senda/internal/worker"
+	"github.com/whoAngeel/senda/internal/ws"
 )
 
 func main() {
@@ -55,6 +56,10 @@ func main() {
 	}
 	defer redisQueue.Close()
 	logger.Info().Msg("redis queue initialized")
+	// --- WebSocket ---
+	hub := ws.NewHub()
+	go hub.Run(ctx)
+	logger.Info().Msg("websocket hub initialized")
 
 	// --- Worker Pool ---
 	// El cliente Ollama vive aquí: solo el pool lo necesita.
@@ -76,6 +81,7 @@ func main() {
 		minioStore,
 		mongoStore,
 		ollamaClient,
+		hub,
 	)
 
 	// Los workers empiezan ANTES que el HTTP server.
@@ -89,8 +95,8 @@ func main() {
 	docHandler := handler.NewDocumentHandler(docService, &logger, cfg.MaxUploadSize)
 
 	// --- HTTP Server ---
-
-	router := server.NewRouter(docHandler, logger)
+	wsHandler := handler.NewWebSocketHandler(hub, &logger)
+	router := server.NewRouter(docHandler, wsHandler, logger)
 	srv := server.New(cfg.Host, cfg.Port, router, &logger)
 
 	serverErr := make(chan error, 1)

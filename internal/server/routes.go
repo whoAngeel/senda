@@ -9,7 +9,7 @@ import (
 	"github.com/whoAngeel/senda/internal/handler"
 )
 
-func NewRouter(docHandler *handler.DocumentHandler, logger zerolog.Logger) http.Handler {
+func NewRouter(docHandler *handler.DocumentHandler, wsHandler *handler.WebSocketHandler, logger zerolog.Logger) http.Handler {
 	gin.SetMode(gin.ReleaseMode)
 
 	r := gin.New()
@@ -21,6 +21,8 @@ func NewRouter(docHandler *handler.DocumentHandler, logger zerolog.Logger) http.
 	r.GET("/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
+
+	r.GET("/ws", wsHandler.ServeWS)
 
 	v1 := r.Group("/api/v1")
 	{
@@ -36,6 +38,11 @@ func NewRouter(docHandler *handler.DocumentHandler, logger zerolog.Logger) http.
 
 func requestLogger(logger zerolog.Logger) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		if c.IsWebsocket() {
+			c.Next()
+			return
+		}
+
 		start := time.Now()
 		path := c.Request.URL.Path
 

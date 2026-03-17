@@ -16,6 +16,9 @@ const (
 
 	// En cuanto tiempo espera BRPOP antes de retornar nil
 	dequeueTimeout = 5 * time.Second
+
+	// lock TTL
+	lockTTL = 30 * time.Second
 )
 
 // Job queue define las operaciones de la cola
@@ -23,6 +26,8 @@ type JobQueue interface {
 	Enqueue(ctx context.Context, job domain.Job) error
 	Dequeue(ctx context.Context) (*domain.Job, error)
 	Close() error
+	AcquireLock(ctx context.Context, hash string) (bool, error)
+	ReleaseLock(ctx context.Context, hash string) error
 }
 type RedisQueue struct {
 	client *redis.Client
@@ -83,4 +88,30 @@ func (q *RedisQueue) Dequeue(ctx context.Context) (*domain.Job, error) {
 
 func (q *RedisQueue) Close() error {
 	return q.client.Close()
+}
+
+// Intenta adquirir un lock para el hash dado
+// retorna true si lo adquirio, false si ya existe
+func (q *RedisQueue) AcquireLock(ctx context.Context, hash string) (bool, error) {
+	key := "senda:lock:" + hash
+	_, err := q.client.SetArgs(ctx, key, "1", redis.SetArgs{
+		Mode: "NX",
+		TTL:  lockTTL,
+	}).Result()
+	if err != nil {
+		if err == redis.Nil {
+			return false, nil // lock not acquired
+		}
+		return false, fmt.Errorf("acquire lock %s: %w", hash, err)
+	}
+	return true, nil
+}
+
+// libera el lock de un hash
+func (q *RedisQueue) ReleaseLock(ctx context.Context, hash string) error {
+	key := "senda:lock:" + hash
+	if err := q.client.Del(ctx, key).Err(); err != nil {
+		return fmt.Errorf("release lock %s: %w", key, err)
+	}
+	return nil
 }

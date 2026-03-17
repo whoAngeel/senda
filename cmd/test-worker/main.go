@@ -13,6 +13,7 @@ import (
 	"github.com/whoAngeel/senda/internal/queue"
 	"github.com/whoAngeel/senda/internal/storage"
 	"github.com/whoAngeel/senda/internal/worker"
+	"github.com/whoAngeel/senda/internal/ws"
 )
 
 func main() {
@@ -56,6 +57,9 @@ func main() {
 		Timeout:     cfg.OllamaTimeout,
 	})
 
+	hub := ws.NewHub()
+	go hub.Run(context.Background())
+
 	// Pool con 1 worker para facilitar el debug
 	pool := worker.NewPool(
 		worker.PoolConfig{
@@ -63,7 +67,7 @@ func main() {
 			JobTimeout: 5 * time.Minute,
 			MaxRetries: 1,
 		},
-		redisQueue, minioStore, mongoStore, ollamaClient,
+		redisQueue, minioStore, mongoStore, ollamaClient, hub,
 	)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)

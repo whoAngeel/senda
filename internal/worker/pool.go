@@ -13,6 +13,7 @@ import (
 	"github.com/whoAngeel/senda/internal/llm"
 	"github.com/whoAngeel/senda/internal/queue"
 	"github.com/whoAngeel/senda/internal/storage"
+	"github.com/whoAngeel/senda/internal/ws"
 	"github.com/whoAngeel/senda/pkg/pdfutil"
 )
 
@@ -30,6 +31,7 @@ type Pool struct {
 	docStore    storage.DocumentStore
 	llmClient   llm.Client
 	wg          sync.WaitGroup // para esperar a que terminen todos los workers
+	hub         *ws.Hub
 }
 
 // Construye el pool con sus dependencias
@@ -39,6 +41,7 @@ func NewPool(
 	fs storage.FileStore,
 	ds storage.DocumentStore,
 	llmClient llm.Client,
+	hub *ws.Hub,
 ) *Pool {
 	return &Pool{
 		cfg:         cfg,
@@ -46,6 +49,7 @@ func NewPool(
 		fileStorage: fs,
 		docStore:    ds,
 		llmClient:   llmClient,
+		hub:         hub,
 	}
 }
 
@@ -116,6 +120,8 @@ func (p *Pool) processJob(parentCtx context.Context, job *domain.Job, logger zer
 		return
 	}
 
+	p.hub.Broadcast(job.DocumentID, ws.NewStatusEvent(job.DocumentID, "processing", "Extracting text..."))
+
 	// ejecutar pipeline y manejar errores
 	result, err := p.runPipeline(ctx, job)
 	if err != nil {
@@ -129,6 +135,12 @@ func (p *Pool) processJob(parentCtx context.Context, job *domain.Job, logger zer
 		logger.Error().Err(err).Msg("failed to update status to completed")
 		return
 	}
+
+	preview := result.Output
+	if len(preview) > 500 {
+		preview = preview[:500] + "..."
+	}
+	p.hub.Broadcast(job.DocumentID, ws.NewCompletedEvent(job.DocumentID, preview, result.DurationMs))
 
 	logger.Info().Int64("duration_ms", result.DurationMs).Msg("job completed successfully")
 }
@@ -219,6 +231,8 @@ func (p *Pool) handleFailure(ctx context.Context, job *domain.Job, jobErr error)
 	if err := p.docStore.UpdateStatus(ctx, job.DocumentID, domain.StatusFailed, nil, jobErr.Error()); err != nil {
 		log.Error().Err(err).Str("document_id", job.DocumentID).Msg("failed to mark as failed")
 	}
+
+	p.hub.Broadcast(job.DocumentID, ws.NewErrorEvent(job.DocumentID, jobErr.Error(), job.RetryCount, p.cfg.MaxRetries))
 
 	log.Error().
 		Str("document_id", job.DocumentID).

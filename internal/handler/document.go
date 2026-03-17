@@ -40,7 +40,8 @@ func (h *DocumentHandler) Upload(c *gin.Context) {
 	}
 
 	// valid MIMEtype
-	if Header.Header.Get("Content-Type") != "application/pdf" {
+	contentType := Header.Header.Get("Content-Type")
+	if contentType != "application/pdf" && contentType != "application/octet-stream" {
 		c.JSON(http.StatusBadRequest, gin.H{
 			"error": "only PDF files are allowed",
 		})

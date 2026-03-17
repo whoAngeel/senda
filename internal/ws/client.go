@@ -3,6 +3,7 @@ package ws
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/coder/websocket"
 )
@@ -73,7 +74,7 @@ func (c *Client) readPump(ctx context.Context, cancel context.CancelFunc) {
 				c.hub.Unsubscribe(msg.DocumentID, c)
 			}
 		case "ping":
-			pong, _ := json.Marshal(ServerEvent{Type: EventTypePong})
+			pong, _ := json.Marshal(ServerEvent{Type: EventTypePong, Timestamp: time.Now().Format(time.RFC3339)})
 			c.Send(pong)
 		}
 	}

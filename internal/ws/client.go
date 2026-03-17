@@ -1,0 +1,99 @@
+package ws
+
+import (
+	"context"
+	"encoding/json"
+
+	"github.com/coder/websocket"
+)
+
+const outboxSize = 32
+
+// client representa una conexion websocket individual
+type Client struct {
+	conn   *websocket.Conn
+	hub    *Hub
+	outbox chan []byte         // mensajes pendientes de enviar al cliente
+	docIDs map[string]struct{} // documentos a los que esta suscrito
+}
+
+// implementa ws.subscriber
+// Non-blocking; descarta si el buffer esta lleno (cliente lento o desconectado)
+func (c *Client) Send(data []byte) {
+	select {
+	case c.outbox <- data:
+	default:
+		// no bloqueamos el hub por un cliente lento
+	}
+}
+
+// bloquea hasta que un cliente se desconecta o ctx es cancelado
+func Serve(ctx context.Context, hub *Hub, conn *websocket.Conn) {
+	c := &Client{
+		hub:    hub,
+		conn:   conn,
+		outbox: make(chan []byte, outboxSize),
+		docIDs: make(map[string]struct{}),
+	}
+
+	runCtx, cancel := context.WithCancel(ctx)
+	go c.writePump(runCtx, cancel)
+	c.readPump(runCtx, cancel) // bloqueante hasta que la conexion cierra
+
+	// cleanup
+	for docId := range c.docIDs {
+		hub.Unsubscribe(docId, c)
+	}
+	conn.Close(websocket.StatusNormalClosure, "")
+}
+
+// readPump lee mensajes del cliente y los procesa
+func (c *Client) readPump(ctx context.Context, cancel context.CancelFunc) {
+	defer cancel()
+
+	for {
+		_, data, err := c.conn.Read(ctx)
+		if err != nil {
+			return // conexion cerrada; contexto cancelado
+		}
+		var msg ClientMessage
+		if err := json.Unmarshal(data, &msg); err != nil {
+			continue // mensaje invalido; ignorar
+		}
+
+		switch msg.Type {
+		case "subscribe":
+			if msg.DocumentID != "" {
+				c.docIDs[msg.DocumentID] = struct{}{}
+				c.hub.Subscribe(msg.DocumentID, c)
+			}
+		case "unsubscribe":
+			if msg.DocumentID != "" {
+				delete(c.docIDs, msg.DocumentID)
+				c.hub.Unsubscribe(msg.DocumentID, c)
+			}
+		case "ping":
+			pong, _ := json.Marshal(ServerEvent{Type: EventTypePong})
+			c.Send(pong)
+		}
+	}
+}
+
+// drena el outbox y escribe al websocket
+// solo una goroutine puede escribir en una conexion a la vez
+func (c *Client) writePump(ctx context.Context, cancel context.CancelFunc) {
+	defer cancel()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case data, ok := <-c.outbox:
+			if !ok {
+				return
+			}
+			if err := c.conn.Write(ctx, websocket.MessageText, data); err != nil {
+				return // write fallo; conexion muerta
+			}
+		}
+	}
+}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/whoAngeel/senda/internal/domain"
 	"github.com/whoAngeel/senda/internal/llm"
+	"github.com/whoAngeel/senda/internal/ws"
 )
 
 // === Mocks ===
@@ -47,6 +48,14 @@ func (m *mockQueue) Close() error {
 	return nil
 }
 
+func (m *mockQueue) AcquireLock(ctx context.Context, hash string) (bool, error) {
+	return true, nil
+}
+
+func (m *mockQueue) ReleaseLock(ctx context.Context, hash string) error {
+	return nil
+}
+
 type mockFileStore struct {
 	downloadData []byte
 	downloadErr  error
@@ -63,7 +72,7 @@ func (m *mockFileStore) Download(ctx context.Context, key string) (io.ReadCloser
 	return io.NopCloser(bytes.NewReader(m.downloadData)), nil
 }
 
-func (m *mockFileStore) Delete(ctx context.Context, key string) error { return nil }
+func (m *mockFileStore) Delete(ctx context.Context, key string) error         { return nil }
 func (m *mockFileStore) Exists(ctx context.Context, key string) (bool, error) { return true, nil }
 
 type mockDocStore struct {
@@ -128,7 +137,7 @@ func TestWorkerPool_FailingJob(t *testing.T) {
 			},
 		},
 	}
-	
+
 	fs := &mockFileStore{
 		downloadErr: errors.New("simulated minio error"),
 	}
@@ -141,7 +150,7 @@ func TestWorkerPool_FailingJob(t *testing.T) {
 		MaxRetries: 0, // No retries so it fails immediately
 	}
 
-	pool := NewPool(cfg, q, fs, ds, llmClient)
+	pool := NewPool(cfg, q, fs, ds, llmClient, ws.NewHub())
 
 	// Context for graceful shutdown
 	ctx, cancel := context.WithCancel(context.Background())
@@ -198,7 +207,7 @@ func TestWorkerPool_RetryJob(t *testing.T) {
 			},
 		},
 	}
-	
+
 	// Simulated error so it retries
 	fs := &mockFileStore{
 		downloadErr: errors.New("temporary error"),
@@ -212,7 +221,7 @@ func TestWorkerPool_RetryJob(t *testing.T) {
 		MaxRetries: 1, // Will retry once
 	}
 
-	pool := NewPool(cfg, q, fs, ds, llmClient)
+	pool := NewPool(cfg, q, fs, ds, llmClient, ws.NewHub())
 
 	ctx, cancel := context.WithCancel(context.Background())
 	pool.Start(ctx)
@@ -235,7 +244,7 @@ func TestWorkerPool_RetryJob(t *testing.T) {
 			hasFailedStatus = true
 		}
 	}
-	
+
 	if hasFailedStatus {
 		t.Errorf("job should not have been marked as permanently failed: %+v", ds.statusUpdates)
 	}

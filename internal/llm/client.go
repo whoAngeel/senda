@@ -1,12 +1,7 @@
 package llm
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"fmt"
-	"io"
-	"net/http"
 	"time"
 )
 
@@ -48,83 +43,5 @@ func (r *GenerateResponse) TotalTokens() int {
 	return r.PromptEvalCount + r.EvalCount
 }
 
-// ==== IMPLEMENTACION
-
-// OllamaClient impleementa client usando net/http
-type OllamaClient struct {
-	baseURL     string
-	model       string
-	temperature float64
-	httpClient  *http.Client
-}
-
-// OllamaConfig agrupa la configuración necesaria para crear el cliente.
-type OllamaConfig struct {
-	BaseURL     string
-	Model       string
-	Temperature float64
-	Timeout     time.Duration
-}
-
-// crea un cliente ollama
-func NewOllamaClient(cfg OllamaConfig) *OllamaClient {
-	return &OllamaClient{
-		baseURL:     cfg.BaseURL,
-		model:       cfg.Model,
-		temperature: cfg.Temperature,
-		httpClient: &http.Client{
-			// Timeout cubre toda la request (connect + write + read)
-			// callback si no se pasa ctx
-			Timeout: cfg.Timeout,
-		},
-	}
-}
-
-// envia un prompt a ollama y espera la respuesta completa
-// stream: false, significa que esperamos la respuesta completa en un solo JSON
-func (c *OllamaClient) Generate(ctx context.Context, req GenerateRequest) (*GenerateResponse, error) {
-	req.Model = c.model
-	req.Stream = false
-	if req.Options == nil {
-		req.Options = &ModelOptions{Temperature: c.temperature}
-	}
-
-	body, err := json.Marshal(req)
-	if err != nil {
-		return nil, fmt.Errorf("ollama generate: marshal request: %w", err)
-	}
-
-	// construir el request, se interrumpe a nivel de tcp
-	httpReq, err := http.NewRequestWithContext(
-		ctx, http.MethodPost, c.baseURL+"/api/generate", bytes.NewReader(body),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("ollama generate: create request: %w", err)
-	}
-
-	httpReq.Header.Set("Content-Type", "application/json")
-
-	resp, err := c.httpClient.Do(httpReq)
-	if err != nil {
-		// propagar err con %w
-		return nil, fmt.Errorf("ollama generate: do request: %w", err)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		return nil, fmt.Errorf("ollama generate: unexpected status %d: %s", resp.StatusCode, errBody)
-	}
-
-	var result GenerateResponse
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return nil, fmt.Errorf("ollama generate: decode response: %w", err)
-	}
-
-	if !result.Done {
-		// sanidad, con stream=false, Done siempre debe ser true
-		return nil, fmt.Errorf("ollama generate: response not done (unexpected streaming?)")
-	}
-
-	return &result, nil
-}
+// ==== IMPLEMENTACION ====
+// Ver openrouter.go para la implementación de OpenRouter

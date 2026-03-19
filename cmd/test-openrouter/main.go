@@ -16,19 +16,22 @@ func main() {
 	_ = godotenv.Load()
 
 	if len(os.Args) < 2 {
-		log.Fatal("uso: go run cmd/test-ollama/main.go <texto_a_analizar>")
+		log.Fatal("uso: go run cmd/test-openrouter/main.go <texto_a_analizar>")
 	}
 
 	text := os.Args[1]
 
-	ollamaURL := os.Getenv("OLLAMA_URL")
-	if ollamaURL == "" {
-		ollamaURL = "http://localhost:11434"
+	orURL := os.Getenv("OPENROUTER_URL")
+	if orURL == "" {
+		orURL = "https://openrouter.ai/api/v1/chat/completions"
 	}
+	
+	apiKey := os.Getenv("OPENROUTER_API_KEY")
 
-	client := llm.NewOllamaClient(llm.OllamaConfig{
-		BaseURL:     ollamaURL,
-		Model:       "qwen2.5:14b",
+	client := llm.NewOpenRouterClient(llm.OpenRouterConfig{
+		BaseURL:     orURL,
+		APIKey:      apiKey,
+		Model:       "openai/gpt-3.5-turbo",
 		Temperature: 0.1,
 		Timeout:     5 * time.Minute,
 	})
@@ -43,7 +46,7 @@ func main() {
 
 	fmt.Println("=== PROMPT ENVIADO ===")
 	fmt.Println(prompt[:min(300, len(prompt))] + "...")
-	fmt.Println("\n=== ESPERANDO RESPUESTA DE OLLAMA ===")
+	fmt.Println("\n=== ESPERANDO RESPUESTA DE OPENROUTER ===")
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()

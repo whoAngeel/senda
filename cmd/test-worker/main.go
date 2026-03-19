@@ -50,11 +50,12 @@ func main() {
 		log.Fatalf("mongo: %v", err)
 	}
 
-	ollamaClient := llm.NewOllamaClient(llm.OllamaConfig{
-		BaseURL:     cfg.OllamaURL,
-		Model:       cfg.OllamaModel,
-		Temperature: cfg.OllamaTemperature,
-		Timeout:     cfg.OllamaTimeout,
+	openRouterClient := llm.NewOpenRouterClient(llm.OpenRouterConfig{
+		BaseURL:     cfg.OpenRouterURL,
+		APIKey:      cfg.OpenRouterAPIKey,
+		Model:       cfg.OpenRouterModel,
+		Temperature: cfg.OpenRouterTemperature,
+		Timeout:     cfg.OpenRouterTimeout,
 	})
 
 	hub := ws.NewHub()
@@ -67,7 +68,7 @@ func main() {
 			JobTimeout: 5 * time.Minute,
 			MaxRetries: 1,
 		},
-		redisQueue, minioStore, mongoStore, ollamaClient, hub,
+		redisQueue, minioStore, mongoStore, openRouterClient, hub,
 	)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)

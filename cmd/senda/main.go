@@ -64,11 +64,12 @@ func main() {
 	// --- Worker Pool ---
 	// El cliente Ollama vive aquí: solo el pool lo necesita.
 	// DocumentService no lo usa más (solo encola, no procesa).
-	ollamaClient := llm.NewOllamaClient(llm.OllamaConfig{
-		BaseURL:     cfg.OllamaURL,
-		Model:       cfg.OllamaModel,
-		Temperature: cfg.OllamaTemperature,
-		Timeout:     cfg.OllamaTimeout,
+	openRouterClient := llm.NewOpenRouterClient(llm.OpenRouterConfig{
+		BaseURL:     cfg.OpenRouterURL,
+		APIKey:      cfg.OpenRouterAPIKey,
+		Model:       cfg.OpenRouterModel,
+		Temperature: cfg.OpenRouterTemperature,
+		Timeout:     cfg.OpenRouterTimeout,
 	})
 
 	pool := worker.NewPool(
@@ -80,7 +81,7 @@ func main() {
 		redisQueue,
 		minioStore,
 		mongoStore,
-		ollamaClient,
+		openRouterClient,
 		hub,
 	)
 

@@ -19,11 +19,12 @@ type Config struct {
 	JobTimeout time.Duration
 	MaxRetries int
 
-	// ollama
-	OllamaURL         string
-	OllamaModel       string
-	OllamaTimeout     time.Duration
-	OllamaTemperature float64
+	// openrouter
+	OpenRouterURL         string
+	OpenRouterAPIKey      string
+	OpenRouterModel       string
+	OpenRouterTimeout     time.Duration
+	OpenRouterTemperature float64
 	// Redis
 	RedisURL string
 
@@ -55,10 +56,11 @@ func Load() (*Config, error) {
 			Workers:           getEnvAsInt("SENDA_WORKERS", 3),
 			JobTimeout:        getEnvAsDuration("SENDA_JOB_TIMEOUT", "5m"),
 			MaxRetries:        getEnvAsInt("SENDA_MAX_RETRIES", 3),
-			OllamaURL:         getEnv("OLLAMA_URL", "http://localhost:11434"),
-			OllamaModel:       getEnv("OLLAMA_MODEL", "qwen2.5:14b"),
-			OllamaTimeout:     getEnvAsDuration("OLLAMA_TIMEOUT", "5m"),
-			OllamaTemperature: getFloat64("OLLAMA_TEMPERATURE", 0.7),
+			OpenRouterURL:         getEnv("OPENROUTER_URL", "https://openrouter.ai/api/v1/chat/completions"),
+			OpenRouterAPIKey:      getEnv("OPENROUTER_API_KEY", ""),
+			OpenRouterModel:       getEnv("OPENROUTER_MODEL", "openai/gpt-3.5-turbo"),
+			OpenRouterTimeout:     getEnvAsDuration("OPENROUTER_TIMEOUT", "5m"),
+			OpenRouterTemperature: getFloat64("OPENROUTER_TEMPERATURE", 0.7),
 			RedisURL:          getEnv("REDIS_URL", "redis://localhost:6379/0"),
 			MinioEndpoint:     getEnv("MINIO_ENDPOINT", "localhost:9000"),
 			MinioAccessKey:    getEnv("MINIO_ACCESS_KEY", "minioadmin"),
@@ -71,8 +73,8 @@ func Load() (*Config, error) {
 			MaxUploadSize:     getEnvAsInt64("SENDA_MAX_UPLOAD_SIZE", 52428800), // 50 MB
 			Env:               getEnv("ENV", "development"),
 		}
-	if cfg.OllamaURL == "" {
-		return nil, fmt.Errorf("OLLAMA_URL is required")
+	if cfg.OpenRouterAPIKey == "" {
+		return nil, fmt.Errorf("OPENROUTER_API_KEY is required")
 	}
 
 	if cfg.MongoURI == "" {

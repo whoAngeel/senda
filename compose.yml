@@ -24,10 +24,21 @@ services:
       timeout: 5s
       retries: 5
 
+  mongo:
+    image: mongo:latest
+    ports:
+      - '27017:27017'
+    networks:
+      - app-tier
+    volumes:
+      - 'mongo_data:/data/db'
+
 networks:
   app-tier:
     driver: bridge 
 
 volumes: 
   minio_data: 
+    driver: local
+  mongo_data:
     driver: local

@@ -70,12 +70,12 @@ func (c *Client) readPump(ctx context.Context, cancel context.CancelFunc) {
 			if msg.DocumentID != "" {
 				c.docIDs[msg.DocumentID] = struct{}{}
 				c.hub.Subscribe(msg.DocumentID, c)
-				
+
 				// -- Fallback de estado inicial --
 				// Enviamos el estado del documento al momento de suscribirse para
 				// evitar que el cliente se pierda eventos si ya se completó.
 				if c.docStore != nil {
-					// Lanzamos una goroutine porque readPump lee los mensajes 
+					// Lanzamos una goroutine porque readPump lee los mensajes
 					go func(docID string) {
 						docCtx, docCancel := context.WithTimeout(context.Background(), 5*time.Second)
 						defer docCancel()
@@ -85,7 +85,7 @@ func (c *Client) readPump(ctx context.Context, cancel context.CancelFunc) {
 							if doc.Status == "completed" && doc.LLMResult != nil {
 								evt = NewCompletedEvent(docID, doc.LLMResult.Output, doc.LLMResult.DurationMs)
 							} else if doc.Status == "failed" {
-								evt = NewErrorEvent(docID, doc.ErrorMessage, doc.RetryCount, 3) 
+								evt = NewErrorEvent(docID, doc.ErrorMessage, doc.RetryCount, 3)
 							} else {
 								evt = NewStatusEvent(docID, string(doc.Status), "Recopilando estado inicial...")
 							}
